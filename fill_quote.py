@@ -543,7 +543,7 @@ def fill_quote(input_path, pricelist_path, output_path):
         name = ws.cell(row=r, column=6).value or ""
         if "CHK UOM" in name.upper():
             flagged.append((line_ref, str(ws.cell(row=r, column=5).value or "").strip(), "[CHK UOM] " + name[:45]))
-            ws.cell(row=r, column=9).value = None
+            ws.cell(row=r, column=9).value = 0
             ws.cell(row=r, column=11).value = None
             continue
         stk = ws.cell(row=r, column=5).value
@@ -603,7 +603,7 @@ def fill_quote(input_path, pricelist_path, output_path):
                     auto.append((line_ref, matched, name[:45]))
         if entry is None:
             flagged.append((line_ref, impa, name[:45]))
-            ws.cell(row=r, column=9).value = None
+            ws.cell(row=r, column=9).value = 0
             ws.cell(row=r, column=11).value = None
             continue
         quality = detect_quality(top_remarks) or detect_quality(name)
