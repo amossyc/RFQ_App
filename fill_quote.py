@@ -138,9 +138,9 @@ def tier(brand):
 
 def detect_quality(text):
     t = (text or "").upper()
-    if "GOOD" in t:
+    if re.search(r"\bGOOD\b", t):
         return "good"
-    if "AVG" in t or "AVERAGE" in t or "FAPRO" in t or "IRENO" in t:
+    if re.search(r"\bAVG\b|\bAVERAGE\b|\bFAPRO\b|\bIRENO\b", t):
         return "avg"
     return None
 
