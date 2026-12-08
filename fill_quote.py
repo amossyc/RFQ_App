@@ -447,7 +447,12 @@ def quote_item(entry, name, quality, two_prices=False):
 
     # 0. AUTO DARK feature -> select auto-dark variants (customer wants auto-dark helmet etc.)
     if "AUTODARK" in _compact(name):
-        auto = [(b, num(p)) for b, p in brands if "AUTODARK" in _compact(b) and num(p) is not None]
+        auto = []
+        for b, p in brands:
+            if "AUTODARK" in _compact(b):
+                pr = num(p) if num(p) is not None else primary_price
+                if pr is not None:
+                    auto.append((b, pr))
         if auto:
             auto.sort(key=lambda x: x[1])
             budget = auto[0]
