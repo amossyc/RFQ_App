@@ -260,6 +260,8 @@ GENERIC_WORDS = {
 SYNONYMS = {
     "PHILLIPS": "PHILLIP",
     "PHILLIP": "PHILLIP",
+    "ELECTRODES": "ELECTRODE",
+    "ELECTRODE": "ELECTRODE",
 }
 
 def _meaningful_tokens(text):
@@ -287,6 +289,8 @@ def _meaningful_tokens(text):
     core = re.sub(r"\b([A-Za-z]{1,4})-(\d{3,6})\b", r"\1\2", core)
     # normalize "AC220V" -> "220V" so voltages match regardless of AC/DC prefix
     core = re.sub(r"\bAC\s*(\d+V)\b", r"\1", core, flags=re.IGNORECASE)
+    # normalize "E6013" / "E7018" (AWS electrode codes) -> "6013" / "7018"
+    core = re.sub(r"\bE(\d{4})\b", r"\1", core, flags=re.IGNORECASE)
     # protect inch fractions "3/8" so the slash survives as part of the token
     core = re.sub(r"(\d+)\s*/\s*(\d+)", r"\1FRACSLASH\2", core)
     # split "X" concatenations like 16MMX30MTR / DRIVEX24MM into separate tokens
@@ -298,8 +302,8 @@ def _meaningful_tokens(text):
         t = t.strip(".")
         if len(t) < 3:
             continue
-        if t.isdigit():
-            continue  # skip pure numbers (quantities / model numbers like 22)
+        if t.isdigit() and len(t) <= 3:
+            continue  # skip small pure numbers (quantities / line numbers)
         if t in GENERIC_WORDS:
             continue
         out.append(SYNONYMS.get(t, t))
