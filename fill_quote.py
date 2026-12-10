@@ -289,6 +289,8 @@ def _meaningful_tokens(text):
     core = re.sub(r"\b([A-Za-z]{1,4})-(\d{3,6})\b", r"\1\2", core)
     # normalize "AC220V" -> "220V" so voltages match regardless of AC/DC prefix
     core = re.sub(r"\bAC\s*(\d+V)\b", r"\1", core, flags=re.IGNORECASE)
+    # normalize "E 6013:2.6" / "E 7018: 3.2" -> "E6013 2.6MM" / "E7018 3.2MM"
+    core = re.sub(r"\bE\s*(\d{3,4})\s*:\s*(\d+(?:\.\d+)?)", r"E\1 \2MM", core, flags=re.IGNORECASE)
     # normalize "E6013" / "E7018" (AWS electrode codes) -> "6013" / "7018"
     core = re.sub(r"\bE(\d{4})\b", r"\1", core, flags=re.IGNORECASE)
     # protect inch fractions "3/8" so the slash survives as part of the token
@@ -311,6 +313,8 @@ def _meaningful_tokens(text):
 
 def _size_tokens(text):
     t = (text or "").upper()
+    # normalize "E 6013:2.6" / "E 7018: 3.2" -> "2.6MM" / "3.2MM" (electrode diameter)
+    t = re.sub(r"\bE\s*\d{3,4}\s*:\s*(\d+(?:\.\d+)?)", r"\1MM", t)
     out = set()
     # ranges: 10-32MM / 10-32 MM / 10 - 32 MM
     for m in re.findall(r"\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?\s*MM", t):
