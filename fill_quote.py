@@ -598,10 +598,19 @@ def fill_quote(input_path, pricelist_path, output_path):
                 else:  # "basic" (default): flag only clearly-unrelated codes + voltage mismatch
                     mismatch = zero_overlap or voltage_mismatch
                 if mismatch:
-                    flagged.append((line_ref, impa, "[IMPA mismatch] " + name[:45]))
-                    ws.cell(row=r, column=9).value = 0
-                    ws.cell(row=r, column=11).value = "IMPA MISMATCH @@@@@@"
-                    continue
+                    # voltage-only fallback: find the correct voltage variant by description
+                    # (e.g. the customer asked for 1000V but the code is the non-insulated version)
+                    fallback = match_by_description(name, data) if (voltage_mismatch and not zero_overlap) else None
+                    if fallback and fallback != impa and not str(fallback).startswith("NOCODE_"):
+                        ws.cell(row=r, column=12).value = fallback  # column L: matched IMPA
+                        impa = fallback
+                        entry = data.get(fallback)
+                        auto.append((line_ref, fallback, name[:45]))
+                    else:
+                        flagged.append((line_ref, impa, "[IMPA mismatch] " + name[:45]))
+                        ws.cell(row=r, column=9).value = 0
+                        ws.cell(row=r, column=11).value = "IMPA MISMATCH @@@@@@"
+                        continue
         if entry is None:
             matched = match_by_description(name, data)
             if matched:
