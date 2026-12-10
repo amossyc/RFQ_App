@@ -9,10 +9,9 @@ AVG = {"FAPRO", "STANLEY", "TRAMONTINA", "BOSCH", "MAKITA", "SUMAKE", "SUKAKE", 
 SPECIAL_KEYS = ("STAINLESS", "S.STEEL", "NON-SPARK", "NONSPARK", "NO-SPARK", "NOSPARK", "NON SPARK")
 
 # 6 digits, with optional spaces or dashes between digit groups: 616623 / 61 66 23 / 61-66-23
-# (but not "CO-123456" — the customer's internal code, not an IMPA)
-CODE_RE = re.compile(r"(?<!CO[- ])\b\d(?:[\s\-]*\d){5}\b", re.IGNORECASE)
+CODE_RE = re.compile(r"\b\d(?:[\s\-]*\d){5}\b", re.IGNORECASE)
 # 9-digit "unitor" customer codes, with optional spaces/dashes: 093233601 / 093-233601
-UNITOR_RE = re.compile(r"(?<!CO[- ])\b\d(?:[\s\-]*\d){8}\b", re.IGNORECASE)
+UNITOR_RE = re.compile(r"\b\d(?:[\s\-]*\d){8}\b", re.IGNORECASE)
 # "IMPA" directly attached to the code (no space/hyphen): IMPA612832 / IMPA 612832 / IMPA-612832
 IMPA_RE = re.compile(r"IMPA[\s\-\:\.]*(\d(?:[\s\-]*\d){5})", re.IGNORECASE)
 # "IMPA CODE:B850601" / "IMPA CODE: 850601" (with optional letter prefix)
@@ -98,6 +97,11 @@ def load_pricelist(path):
         else:
             data[impa] = entry
     return data
+
+def _is_co_prefixed(name, code):
+    """True when the code appears with a 'CO-' / 'CO ' prefix (customer's internal code)."""
+    return bool(re.search(r"CO[- ]\s*" + re.escape(code), name or "", re.IGNORECASE))
+
 
 def _norm_code(v):
     """Normalise an IMPA code to a 6-digit string (drop spaces, dashes, and float '.0')."""
@@ -569,8 +573,10 @@ def fill_quote(input_path, pricelist_path, output_path):
                     impa = code
                     break
             if impa == "" and codes:
-                ws.cell(row=r, column=12).value = codes[0]  # column L: parsed IMPA
-                impa = codes[0]
+                ws.cell(row=r, column=12).value = codes[0]  # column L: parsed IMPA (reference)
+                # only treat as the item code (and check no-offer) if it isn't a CO- internal code
+                if not _is_co_prefixed(name, codes[0]):
+                    impa = codes[0]
         # do-not-quote list: price 0, remark blank, not flagged
         if impa in no_offer:
             ws.cell(row=r, column=9).value = 0
