@@ -398,6 +398,7 @@ def match_by_description(name, data):
     tokens = {t for t in _meaningful_tokens(name) if not re.search(r"\d.*MM", t)}
     sizes = _size_tokens(name)
     name_models = _model_codes(tokens)
+    impact_socket = "IMPACT" in tokens and "SOCKET" in tokens
     scored = []
     for impa, e in data.items():
         if e.get("_alt_alias"):
@@ -415,7 +416,11 @@ def match_by_description(name, data):
             continue  # need enough evidence: shared type words + a size match
         size_bonus = 10 * size_overlap if overlap >= 3 else 0
         model_bonus = 100 if model_match else 0  # exact model number is a strong signal
-        scored.append((overlap + size_bonus + model_bonus, impa))
+        score = overlap + size_bonus + model_bonus
+        # "impact socket" is a strong signal — weight both words extra when both are shared
+        if impact_socket and "IMPACT" in dtokens and "SOCKET" in dtokens:
+            score += 2
+        scored.append((score, impa))
     if not scored:
         return None
     scored.sort(key=lambda x: -x[0])
