@@ -414,7 +414,7 @@ def match_by_description(name, data):
         model_match = bool(name_models & _model_codes(dtokens))
         if not model_match and overlap + (1 if size_overlap else 0) < 3:
             continue  # need enough evidence: shared type words + a size match
-        size_bonus = 10 * size_overlap if overlap >= 3 else 0
+        size_bonus = 10 * size_overlap if (overlap >= 3 or size_overlap >= 2) else 0
         model_bonus = 100 if model_match else 0  # exact model number is a strong signal
         score = overlap + size_bonus + model_bonus
         # "impact socket" is a strong signal — weight both words extra when both are shared
