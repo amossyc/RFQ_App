@@ -316,11 +316,23 @@ def _meaningful_tokens(text):
         out.append(SYNONYMS.get(t, t))
     return out
 
+ELECTRODE_DIAMETERS = ("2.0", "2.5", "2.6", "3.2", "4.0", "5.0")
+
+
 def _size_tokens(text):
     t = (text or "").upper()
     # normalize "E 6013:2.6" / "E 7018: 3.2" -> "2.6MM" / "3.2MM" (electrode diameter)
     t = re.sub(r"\bE\s*\d{3,4}\s*:\s*(\d+(?:\.\d+)?)", r"\1MM", t)
     out = set()
+    # electrode diameters written as bare decimals (industry shorthand, e.g. "7016 -3.2")
+    if "ELECTRODE" in t:
+        for d in ELECTRODE_DIAMETERS:
+            if re.search(r"(?<![\d.])" + re.escape(d) + r"(?![\d.])", t):
+                out.add(d + "MM")
+    # X-joined dimensions without "MM" (e.g. 125X6.0X22, 14X17) — each number is a size
+    for m in re.findall(r"\d+(?:\.\d+)?(?:\s*[Xx]\s*\d+(?:\.\d+)?)+", t):
+        for n in re.findall(r"\d+(?:\.\d+)?", m):
+            out.add(f"{float(n):g}MM")
     # ranges: 10-32MM / 10-32 MM / 10 - 32 MM
     for m in re.findall(r"\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?\s*MM", t):
         a, b = re.findall(r"\d+(?:\.\d+)?", m)
