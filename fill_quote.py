@@ -259,6 +259,7 @@ GENERIC_WORDS = {
     "INDUSTRIAL",
     "DIA", "HEAD", "BODY",
     "SPLIETHOFF", "GROUP", "CATALOG", "REF",
+    "SPECIAL", "ALUM", "BRONZE",
 }
 
 SYNONYMS = {
@@ -419,6 +420,9 @@ def match_by_description(name, data):
         score = overlap + size_bonus + model_bonus
         # "impact socket" is a strong signal — weight both words extra when both are shared
         if impact_socket and "IMPACT" in dtokens and "SOCKET" in dtokens:
+            score += 2
+        # "striking" (a specific tool type) is a strong signal
+        if "STRIKING" in tokens and "STRIKING" in dtokens:
             score += 2
         scored.append((score, impa))
     if not scored:
