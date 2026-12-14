@@ -351,6 +351,8 @@ PRIORITY_FEATURES = ("NONSPARK", "STAINLESS", "100V")
 
 def _priority_features(text):
     c = _compact(text)
+    # stainless-steel shorthand "S.STEEL" / "S/ STEEL" / "S STEEL" -> "STAINLESS"
+    c = re.sub(r"S[./]?STEEL", "STAINLESS", c)
     return [f for f in PRIORITY_FEATURES if f in c]
 
 def _normalize_voltage(v):
