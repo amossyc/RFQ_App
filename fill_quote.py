@@ -369,6 +369,19 @@ def _voltage(text):
     t = re.sub(r"\bAC\s*(\d+V)\b", r"\1", t)  # AC220V / AC 220V -> 220V
     return {_normalize_voltage(v) for v in re.findall(r"\b\d+V\b", t)}
 
+BATTERY_VOLTS = {12, 18, 20, 21, 24, 36, 40, 48, 56, 60, 80}
+MAINS_VOLTS = {100, 110, 120, 200, 220, 230, 240, 380, 400, 415, 440}
+
+def _volt_num(v):
+    m = re.search(r"\d+", v)
+    return int(m.group()) if m else 0
+
+def _is_battery_volt(v):
+    return _volt_num(v) in BATTERY_VOLTS
+
+def _is_mains_volt(v):
+    return _volt_num(v) in MAINS_VOLTS
+
 def _rank_variant(desc):
     """Tie-break rank for a pricelist description: DEEP > 12-PT > 6-PT > other."""
     d = (desc or "").upper()
@@ -613,7 +626,12 @@ def fill_quote(input_path, pricelist_path, output_path):
                 overlap = len(name_tokens & impa_tokens)  # distinct shared keywords
                 size_overlap = len(_size_tokens(name) & _size_tokens(desc))
                 volts = _voltage(name)
-                voltage_mismatch = bool(volts) and not (volts & _voltage(desc))
+                item_volts = _voltage(desc)
+                voltage_mismatch = bool(volts) and not (volts & item_volts)
+                # a battery voltage (e.g. 20V cordless) vs a mains voltage (e.g. 110/220V charger)
+                # are different specs, not a contradiction -> don't flag
+                if voltage_mismatch and item_volts and all(_is_battery_volt(v) for v in volts) and all(_is_mains_volt(v) for v in item_volts):
+                    voltage_mismatch = False
                 zero_overlap = overlap == 0 and size_overlap == 0
                 mode = getattr(config, "IMPA_CHECK", "basic")
                 if mode == "off":
