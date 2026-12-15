@@ -318,8 +318,9 @@ SYNONYMS = {
 
 def _meaningful_tokens(text):
     core = re.split(r"\s*\|\s*(?:IMPA|SSM|Ref\.)|Tender\s+Category|Vessel\s+Notes|Maker\s*:|Truncated", text or "", maxsplit=1, flags=re.IGNORECASE)[0]
-    # remove thousands separators: 1,000V -> 1000V
-    core = re.sub(r"(\d),(\d)", r"\1\2", core)
+    # remove thousands separators: 1,000V -> 1000V; but keep European decimal commas: 2,6 -> 2.6
+    core = re.sub(r"(\d),(\d{3})(?![,\d])", r"\1\2", core)
+    core = re.sub(r"(\d),(\d{1,2})(?![,\d])", r"\1.\2", core)
     # join common two-word items: SCREW DRIVER -> SCREWDRIVER
     core = re.sub(r"\bSCREW\s+DRIVER\b", "SCREWDRIVER", core, flags=re.IGNORECASE)
     # remove the inch symbol " (it follows a digit, e.g. 1/2") so it isn't confused with brand quotes
@@ -332,6 +333,8 @@ def _meaningful_tokens(text):
     core = re.sub(r"CAP\.\s*\S*", " ", core, flags=re.IGNORECASE)
     # stainless steel grades (SUS201/SUS304/...) -> STAINLESS
     core = re.sub(r"\bSUS\d+\b", "STAINLESS", core)
+    # "S.STEEL" / "ST.STEEL" / "S/ STEEL" / "ST STEEL" (stainless steel shorthand) -> STAINLESS
+    core = re.sub(r"\bS(?:T)?\s*[./]?\s*STEEL\b", "STAINLESS", core, flags=re.IGNORECASE)
     # normalize "NO.2" / "NO 2" -> "NO2" (Phillips / size number)
     core = re.sub(r"NO\.\s*(\d)", r"NO\1", core, flags=re.IGNORECASE)
     # normalize "PH2" (Phillips #2) -> "NO2"; "PH2x100" -> "NO2 100"
@@ -368,6 +371,8 @@ ELECTRODE_DIAMETERS = ("2.0", "2.5", "2.6", "3.2", "4.0", "5.0")
 
 def _size_tokens(text):
     t = (text or "").upper()
+    # European decimal comma: 2,6 -> 2.6 (before size parsing)
+    t = re.sub(r"(\d),(\d{1,2})(?![,\d])", r"\1.\2", t)
     # normalize "E 6013:2.6" / "E 7018: 3.2" -> "2.6MM" / "3.2MM" (electrode diameter)
     t = re.sub(r"\bE\s*\d{3,4}\s*:\s*(\d+(?:\.\d+)?)", r"\1MM", t)
     out = set()
@@ -418,10 +423,17 @@ def _normalize_voltage(v):
 
 def _voltage(text):
     """Voltage specs like 1000V, 220V, 110V — a hard requirement when the customer specifies one."""
-    t = re.sub(r"(\d),(\d)", r"\1\2", (text or "").upper())  # 1,000V -> 1000V
-    t = re.sub(r"(\d+)\s*/\s*(\d+V)\b", r"\1V \2", t)        # 220/240V -> 220V 240V
+    t = re.sub(r"(\d),(\d{3})(?![,\d])", r"\1\2", (text or "").upper())  # 1,000V -> 1000V
+    t = re.sub(r"(\d),(\d{1,2})(?![,\d])", r"\1.\2", t)                  # 2,6 -> 2.6
+    t = re.sub(r"(\d{3,})\s*/\s*(\d+V)\b", r"\1V \2", t)  # 220/240V -> 220V 240V (mains only)
     t = re.sub(r"\bAC\s*(\d+V)\b", r"\1", t)  # AC220V / AC 220V -> 220V
-    return {_normalize_voltage(v) for v in re.findall(r"\b\d+V\b", t)}
+    out = set()
+    for v in re.findall(r"\b\d+V\b", t):
+        n = int(re.sub(r"\D", "", v))
+        # keep plausible voltages only: mains (>= 100V) or known battery voltages
+        if n >= 100 or n in BATTERY_VOLTS:
+            out.add(_normalize_voltage(v))
+    return out
 
 BATTERY_VOLTS = {12, 18, 20, 21, 24, 36, 40, 48, 56, 60, 80}
 MAINS_VOLTS = {100, 110, 120, 200, 220, 230, 240, 380, 400, 415, 440}
