@@ -265,6 +265,7 @@ GENERIC_WORDS = {
 SYNONYMS = {
     "PHILLIPS": "PHILLIP",
     "ELECTRODES": "ELECTRODE",
+    "DISK": "DISC",
     # plurals -> singular (common marine-supply items)
     "GLOVES": "GLOVE",
     "WELDERS": "WELDER",
@@ -379,6 +380,11 @@ def _size_tokens(text):
     for m in re.findall(r"\d+(?:\.\d+)?(?:\s*[Xx]\s*\d+(?:\.\d+)?)+", t):
         for n in re.findall(r"\d+(?:\.\d+)?", m):
             out.add(f"{float(n):g}MM")
+    # bare space-separated dimensions in disc descriptions (e.g. "150 1.2 22" = dia x thick x bore)
+    if re.search(r"\bDISC\b|\bDISK\b", t):
+        for m in re.findall(r"\b\d+(?:\.\d+)?(?:\s+\d+(?:\.\d+)?){1,2}\b", t):
+            for n in re.findall(r"\d+(?:\.\d+)?", m):
+                out.add(f"{float(n):g}MM")
     # ranges: 10-32MM / 10-32 MM / 10 - 32 MM
     for m in re.findall(r"\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?\s*MM", t):
         a, b = re.findall(r"\d+(?:\.\d+)?", m)
@@ -458,6 +464,12 @@ def _model_codes(tokens):
     return {t for t in tokens if re.fullmatch(r"[A-Za-z]{1,4}\d{3,6}", t)}
 
 
+def _size_value(s):
+    """Numeric value of a size token (first number), for ranking the primary dimension."""
+    m = re.search(r"\d+(?:\.\d+)?", s)
+    return float(m.group()) if m else 0.0
+
+
 def match_by_description(name, data):
     """Conservative fallback: match a no-code item to a pricelist row by name.
     Priority features (NON-SPARK / STAINLESS / 100V) must match; size gives a strong
@@ -471,6 +483,7 @@ def match_by_description(name, data):
     volts = _voltage(name)
     tokens = {t for t in _meaningful_tokens(name) if not re.search(r"\d.*MM", t)}
     sizes = _size_tokens(name)
+    name_largest = max(sizes, key=_size_value) if sizes else None
     name_models = _model_codes(tokens)
     impact_socket = "IMPACT" in tokens and "SOCKET" in tokens
     scored = []
@@ -484,11 +497,14 @@ def match_by_description(name, data):
             continue  # customer specified a voltage; item must match it
         dtokens = set(_meaningful_tokens(desc))
         overlap = len(tokens & dtokens)  # distinct shared keywords
-        size_overlap = len(sizes & _size_tokens(desc)) if sizes else 0
+        item_sizes = _size_tokens(desc)
+        size_overlap = len(sizes & item_sizes) if sizes else 0
         model_match = bool(name_models & _model_codes(dtokens))
         if not model_match and overlap + (1 if size_overlap else 0) < 3:
             continue  # need enough evidence: shared type words + a size match
-        size_bonus = 10 * size_overlap if (overlap >= 3 or size_overlap >= 2) else 0
+        # primary (largest) dimension — e.g. the diameter of a disc — is the key spec
+        primary_match = name_largest is not None and name_largest in item_sizes
+        size_bonus = (20 if primary_match else 0) + 10 * size_overlap
         model_bonus = 100 if model_match else 0  # exact model number is a strong signal
         score = overlap + size_bonus + model_bonus
         # "impact socket" is a strong signal — weight both words extra when both are shared
