@@ -493,7 +493,7 @@ def match_by_description(name, data):
             return m[0]
     feats = _priority_features(name)
     volts = _voltage(name)
-    tokens = {t for t in _meaningful_tokens(name) if not re.search(r"\d.*MM", t)}
+    tokens = {t for t in _meaningful_tokens(name) if not re.search(r"\d.*MM", t) and not re.fullmatch(r"\d+\.\d+", t)}
     sizes = _size_tokens(name)
     name_largest = max(sizes, key=_size_value) if sizes else None
     name_models = _model_codes(tokens)
@@ -512,8 +512,8 @@ def match_by_description(name, data):
         item_sizes = _size_tokens(desc)
         size_overlap = len(sizes & item_sizes) if sizes else 0
         model_match = bool(name_models & _model_codes(dtokens))
-        if not model_match and overlap + (1 if size_overlap else 0) < 3:
-            continue  # need enough evidence: shared type words + a size match
+        if not model_match and (overlap == 0 or overlap + size_overlap < 3):
+            continue  # need enough evidence: a type word + dimensions, or several shared words
         # primary (largest) dimension — e.g. the diameter of a disc — is the key spec
         primary_match = name_largest is not None and name_largest in item_sizes
         size_bonus = (20 if primary_match else 0) + 10 * size_overlap
