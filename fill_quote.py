@@ -371,6 +371,8 @@ ELECTRODE_DIAMETERS = ("2.0", "2.5", "2.6", "3.2", "4.0", "5.0")
 
 def _size_tokens(text):
     t = (text or "").upper()
+    # multiplication signs: 125 × 1.6 × 22 → 125 X 1.6 X 22 (so X-joined dims are recognised)
+    t = t.replace("\u00d7", "X").replace("\u2715", "X").replace("\u2716", "X").replace("\u22c5", "X")
     # European decimal comma: 2,6 -> 2.6 (before size parsing)
     t = re.sub(r"(\d),(\d{1,2})(?![,\d])", r"\1.\2", t)
     # normalize "E 6013:2.6" / "E 7018: 3.2" -> "2.6MM" / "3.2MM" (electrode diameter)
