@@ -340,8 +340,8 @@ def _meaningful_tokens(text):
     # normalize "PH2" (Phillips #2) -> "NO2"; "PH2x100" -> "NO2 100"
     core = re.sub(r"\bPH(\d)\s*[Xx]\s*(\d+(?:\.\d+)?)", r"NO\1 \2", core, flags=re.IGNORECASE)
     core = re.sub(r"\bPH(\d)", r"NO\1", core, flags=re.IGNORECASE)
-    # preserve model numbers like "BE-8040" / "BE-8620" -> "BE8040" (match the pricelist)
-    core = re.sub(r"\b([A-Za-z]{1,4})-(\d{3,6})\b", r"\1\2", core)
+    # preserve model numbers like "BE-8040" / "BE-8620" -> "BE8040", "RB-26" -> "RB26"
+    core = re.sub(r"\b([A-Za-z]{1,4})-(\d{2,6})\b", r"\1\2", core)
     # normalize "AC220V" -> "220V" so voltages match regardless of AC/DC prefix
     core = re.sub(r"\bAC\s*(\d+V)\b", r"\1", core, flags=re.IGNORECASE)
     # normalize "E 6013:2.6" / "E 7018: 3.2" -> "E6013 2.6MM" / "E7018 3.2MM"
@@ -407,6 +407,9 @@ def _size_tokens(text):
     return out
 
 PRIORITY_FEATURES = ("NONSPARK", "STAINLESS", "100V")
+
+# AWS electrode classification codes — a strong spec, weighted double in word overlap
+HEAVY_TOKENS = {"6013", "7016", "7018"}
 
 def _priority_features(text):
     c = _compact(text)
@@ -474,8 +477,8 @@ def _leading_match(name, desc):
     return n
 
 def _model_codes(tokens):
-    """Model/part numbers like BE8040 / BE8620 — strong identifiers."""
-    return {t for t in tokens if re.fullmatch(r"[A-Za-z]{1,4}\d{3,6}", t)}
+    """Model/part numbers like BE8040 / BE8620 / RB26 — strong identifiers."""
+    return {t for t in tokens if re.fullmatch(r"[A-Za-z]{1,4}\d{2,6}", t)}
 
 
 def _size_value(s):
@@ -510,7 +513,9 @@ def match_by_description(name, data):
         if volts and not (volts & _voltage(desc)):
             continue  # customer specified a voltage; item must match it
         dtokens = set(_meaningful_tokens(desc))
-        overlap = len(tokens & dtokens)  # distinct shared keywords
+        shared = tokens & dtokens
+        # distinct shared keywords; electrode class codes (6013/7016/7018) count double
+        overlap = len(shared) + sum(1 for t in shared if t in HEAVY_TOKENS)
         item_sizes = _size_tokens(desc)
         size_overlap = len(sizes & item_sizes) if sizes else 0
         model_match = bool(name_models & _model_codes(dtokens))
