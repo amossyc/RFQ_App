@@ -301,7 +301,7 @@ Used for lines with no code, or when the code lookup fails. Order of preference:
    - `overlap` = number of shared word tokens, **plus 1 extra** for each shared token in
      `HEAVY_TOKENS = {"6013", "7016", "7018"}` (AWS electrode classes count double);
    - `model_match` = a shared model code (`_model_codes`: 1–4 letters + 2–6 digits, e.g.
-     `BE8040`, `RB26`) → `+100`;
+     `BE8040`, `RB26`; metric-thread tokens `M10`, `M14`, … are excluded) → `+100`;
    - `primary_match` = the customer's largest size (`max(sizes)` by numeric value — e.g. a
      disc's diameter) is also in the item's sizes → `+20`;
    - `size_bonus` = `20` if `primary_match` else `0`, plus `10 × size_overlap`;
@@ -334,7 +334,8 @@ Tokenizer normalisations (`_meaningful_tokens` / `_size_tokens`):
 - decimal comma → dot: `2,6` → `2.6`; a comma before exactly 3 digits is a thousands
   separator (`1,000V` → `1000V`).
 - `SCREW DRIVER` → `SCREWDRIVER`; `×` / `✕` / `✖` / `⋅` → `X` for dimensions.
-- inch fractions (`3/8`) protected so the slash survives; `X` concatenations split.
+- inch fractions (`3/8`) protected so the slash survives; `X` concatenations split
+  case-insensitively (`16MMX30MTR`, `65mmx5/8` → `65MM` + `5/8`).
 - `GENERIC_WORDS` (see the set in `fill_quote.py`) are ignored: includes `ELECTRIC`,
   `PNEUMATIC`, `HYDRAULIC`, `AUTOMATIC`, `MANUAL`, `POWER`, `INDUSTRIAL`, `DIA`, `HEAD`,
   `BODY`, `SPLIETHOFF`, `GROUP`, `CATALOG`, `REF`, `SPECIAL`, `ALUM`, `BRONZE`, and common

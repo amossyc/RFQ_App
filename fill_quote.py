@@ -350,8 +350,8 @@ def _meaningful_tokens(text):
     core = re.sub(r"\bE(\d{4})\b", r"\1", core, flags=re.IGNORECASE)
     # protect inch fractions "3/8" so the slash survives as part of the token
     core = re.sub(r"(\d+)\s*/\s*(\d+)", r"\1FRACSLASH\2", core)
-    # split "X" concatenations like 16MMX30MTR / DRIVEX24MM into separate tokens
-    core = re.sub(r"([A-Za-z])X(\d)", r"\1 X \2", core)
+    # split "X" concatenations like 16MMX30MTR / DRIVEX24MM / 65mmx5/8 into separate tokens
+    core = re.sub(r"([A-Za-z])[Xx](\d)", r"\1 X \2", core)
     core = re.sub(r"[^A-Za-z0-9. ]", " ", core).upper()
     core = core.replace("FRACSLASH", "/")
     out = []
@@ -480,8 +480,10 @@ def _leading_match(name, desc):
     return n
 
 def _model_codes(tokens):
-    """Model/part numbers like BE8040 / BE8620 / RB26 — strong identifiers."""
-    return {t for t in tokens if re.fullmatch(r"[A-Za-z]{1,4}\d{2,6}", t)}
+    """Model/part numbers like BE8040 / BE8620 / RB26 — strong identifiers.
+    M<digits> (M10, M14, ...) are metric thread sizes, not model codes."""
+    return {t for t in tokens
+            if re.fullmatch(r"[A-Za-z]{1,4}\d{2,6}", t) and not re.fullmatch(r"M\d+", t)}
 
 
 def _size_value(s):
