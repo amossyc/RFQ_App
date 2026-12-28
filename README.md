@@ -12,8 +12,8 @@ Microsoft Outlook (via `pywin32`) and Microsoft Edge (via Playwright).
 
 ## 1. End-to-end workflow (one RFQ)
 
-1. `main.py` scans the Outlook Inbox for emails that contain an `/entry?access=<token>`
-   link (RFQ emails are identified by the link, not the sender address).
+1. `main.py` scans the Outlook Inbox for emails that contain an entry link
+   (`/entry?access=…`) — RFQ emails are identified by the link, not the sender address.
 2. For each unprocessed email, `portal.process_rfq()` opens the link in a persistent Edge
    profile, clicks **Export** (downloads a randomly-named `.xlsx`), runs the fill, then
    clicks **Import** to upload the filled file. It never clicks **Submit** — a human
@@ -38,17 +38,48 @@ specific RFQ regardless.
 Some RFQs arrive as a plain HTML **table** in the email body (no portal link). The app
 handles those too, via `email_rfq.py`:
 
-1. The scheduler detects inbox emails with no entry link that contain a `<table>` and whose
-   sender address ends in `pancoship.com`.
+1. The scheduler detects inbox emails with no entry link that contain a `<table>` (or a
+   plain-text line list) and whose sender address ends in `pancoship.com`.
 2. `email_rfq.parse_email_table()` reads the table (column order auto-detected from the
-   header row), then runs the same `fill_quote` logic to quote every line.
-3. The reply (Reply-All) contains the **customer's original table with three added columns** —
-   `Price`, `Description`, `IMPA` — inline in the body, plus a `-done.xlsx`. The `IMPA`
-   column is the customer's Stk ID when present, otherwise the app's parsed/auto-matched
-   guess.
+   header row; a header-less table is inferred from the data), falls back to
+   `parse_text_lines()` for plain-text lines, then runs the same `fill_quote` logic to quote
+   every line.
+3. The reply (Reply-All) contains a clean 8-column HTML table — `Line No | Stk ID | Name |
+   Qty | UOM | Price | Description | IMPA` (the `Description` column carries the quote
+   remark) — inline in the body, plus a `-done.xlsx` whose sheet is the customer's table
+   columns with `Price`, `Description`, `IMPA` added. The `IMPA` column is the customer's
+   Stk ID when present, otherwise the app's parsed/auto-matched guess.
+
+### Screenshot (image) RFQ (no table in the body)
+
+Some RFQs are sent as a **screenshot** pasted into the email (no table, no text list).
+`image_rfq.py` handles these with the Windows built-in OCR engine (offline, no
+subscription, no extra Python package):
+
+1. `outlook.get_email_table_rfqs()` returns `kind="image"` for an email whose sender ends
+   in `pancoship.com`, with no portal link, no `<table>` and no text lines, whose subject
+   contains `RFQ` / `FTQ` / `QUOTATION` / `QUOTE`, that has an image attachment (≥ 2 KB)
+   and an inline HTML image at least 300 px wide (a RFQ screenshot is wide; a ~200 px
+   signature logo is rejected).
+2. `image_rfq.lines_from_message()` saves the image attachments to a temp folder and runs
+   `ocr_image.ps1`, which upscales the image 2× (System.Drawing) and calls the Windows OCR
+   engine (`Windows.Media.Ocr`, via PowerShell/WinRT). OCR returns words with bounding
+   boxes.
+3. `image_rfq.lines_from_ocr()` groups words into rows by vertical centre and splits the
+   columns by x (line no / code / description / qty / UOM) → the same line dicts as
+   `email_rfq.parse_email_table()`.
+4. `main.run_email_rfqs()` builds a minimal HTML table from the OCR lines
+   (`email_rfq.lines_to_html_table()`) and runs the normal `process_email_rfq()` path
+   (fill → reply → `-done.xlsx`).
+
+Notes: OCR needs `powershell.exe` and Windows 10/11. It is accurate on the 2× upscaled
+screenshots, but a word can lose a letter (e.g. `WELDING` → `ELDING`); a line without a
+code may therefore still be flagged if its description doesn't match. A small fix map
+(`OCR_FIXES` in `image_rfq.py`) handles common slips (`MI-I` → `ML`, `IOIL` → `OIL`).
+If OCR yields no lines the email is not marked processed (it retries next cycle).
 
 Use `5_Process Table Converter.bat` (or `python retry_email_rfq.py <TQ>`) to re-run one
-email-list RFQ on demand.
+email-list RFQ on demand (works for a table or a screenshot RFQ).
 
 ---
 
@@ -61,6 +92,8 @@ Requirements (Windows):
 - `playwright install` (uses the system **Microsoft Edge** channel; no separate browser
   download needed)
 - Microsoft Outlook (desktop) configured with the RFQ mailbox.
+- Windows PowerShell (`powershell.exe`) with the built-in Windows OCR language pack — used
+  by screenshot RFQs. No extra package or subscription needed.
 
 First run:
 
@@ -79,9 +112,9 @@ First run:
    (`browser_profile/`); after that it stays logged in.
 
 Pricelist / no-offer updates can also arrive by email: each scheduler cycle checks the
-inbox for a `.xlsm` attachment whose name contains `qtn` (pricelist) or a `.xlsx`
-attachment whose name contains `no offer` (no-offer list), saves it into `pricelist/`, and
-moves the email to the `Pricelist History` folder.
+inbox for a `.xlsm` attachment whose name contains `pricelist_name_pattern` (default `qtn`)
+or a `.xlsx` attachment whose name contains `no offer` (no-offer list), saves it into
+`pricelist/`, and moves the email to the `Pricelist History` folder.
 
 Double-click shortcuts (all run from their own folder via `%~dp0`):
 
@@ -104,12 +137,14 @@ Double-click shortcuts (all run from their own folder via `%~dp0`):
 | `portal.py` | Playwright browser automation (export / import / process_rfq). |
 | `fill_quote.py` | **The core business logic.** Pricelist parsing, description matching, quote building. |
 | `email_rfq.py` | Email-list (table) RFQ parser + converter (no portal link). |
+| `image_rfq.py` | Screenshot (image) RFQ OCR: image → word boxes → RFQ lines. |
+| `ocr_image.ps1` | PowerShell/WinRT helper: upscales an image and runs the Windows built-in OCR (`Windows.Media.Ocr`). |
 | `tracker.py` | SQLite storage + monthly Excel outlier report. |
 | `outlook.py` | Outlook COM: inbox scan, link extraction, reply, pricelist/no-offer pickup. |
 | `config.py` | Reads `config.txt` (paths + settings). |
 | `scheduler.py` | Infinite loop: picks up pricelist/no-offer emails, processes email-list RFQs, then runs `main.run()` every N minutes. |
 | `import_latest.py` | Small helper: re-import the newest `*-done.xlsx` into the portal. |
-| `retry_email_rfq.py` | Re-run one email-list RFQ and reply (Reply-All by default). |
+| `retry_email_rfq.py` | Re-run one email-list RFQ (table or screenshot OCR) and reply (Reply-All by default). |
 | `add_impa_rows.py` | Fill a range of missing IMPA codes with Net price 0. |
 | `migrate_no_offer.py` | Move net-0 placeholder rows from the pricelist into `no_offer.xlsx`. |
 
@@ -160,15 +195,17 @@ the app folder if relative.
 The pricelist is an `.xlsm`; the sheet name is set via `sheet_name` in `config.txt`. Columns
 (detected from the header row, so a pricelist with or without the `ALT` column both work):
 
-- `A` = IMPA code (6 digits). **May be blank** for items not yet in the IMPA catalog
-  (those are still matched by description and stored under synthetic `NOCODE_n` keys).
+- `A` = IMPA code (6 digits; occasionally a T-prefixed part code, see §12). **May be blank**
+  for items not yet in the IMPA catalog (those are still matched by description and stored
+  under synthetic `NOCODE_n` keys).
 - `B` = Stk ID, `C` = Doc Date, `D` = **ALT** (an alternative IMPA to quote instead).
 - `E` = Description, `F` = UOM, `G` = date.
 - `H` = Tender price, `I` = 2025 Tender, `J` = Net price.
 - `K` onward = brand columns.
 
 When a row's `ALT` cell points to another IMPA, that row quotes the target IMPA's
-description/prices/brands (e.g. `851631` → `850741`).
+description/prices/brands (e.g. `851631` → `850741`), following ALT chains; the alias keys
+are marked `_alt_alias` so the description matcher skips them.
 
 ### The "shifted" brand layout (non-obvious, important)
 
@@ -201,7 +238,7 @@ price is `None` (price lives in the tender/net columns).
 
 ## 6. Quote building — the rules (`fill_quote.quote_item`)
 
-`quote_item(entry, name, quality)` returns `(price, remark)`.
+`quote_item(entry, name, quality, two_prices=False)` returns `(price, remark)`.
 
 **Price selection** (`pick_price`): first non-empty of `tender25` (I) → `tender` (H) →
 `net` (J).
@@ -213,8 +250,9 @@ The remark logic runs in this order:
 
 1. **AUTO DARK** (compact `AUTODARK` in the description) → pick the auto-dark brand(s):
    budget by default, budget + premium when quality is `good`.
-2. **Stainless / non-spark** (`is_special`: `STAINLESS`, `S.STEEL`, `NON-SPARK` variants,
-   or a standalone word `SS`) → always two options: `PRIMARY / $alt_price ALTERNATIVE`.
+2. **Stainless / non-spark** (`is_special(name)` or the item's **primary brand** is special;
+   `is_special`: `STAINLESS`, `S.STEEL`, `NON-SPARK` variants, or a standalone word `SS`) →
+   always two options: `PRIMARY / $alt_price ALTERNATIVE`.
 3. **Explicit brand named in the description** (`brand_in_description`):
    - named an *alternative* → quote **at that brand's own price**, with the primary as the
      cheap option: `NAMED / $primary_price PRIMARY`.
@@ -222,10 +260,12 @@ The remark logic runs in this order:
    - (the primary case now uses the **full brand cell**, not a truncated word).
 4. **Brand mentioned but not in the pricelist** (via `RefernenceNo : CODE,`) → standard
    two options.
-5. **Quality tier**:
+5. **Quality tier** (`quality` = `detect_quality(top_remarks) or detect_quality(name)`):
    - `good` → first `GOOD` brand (see sets below) **at its own price**; if none, first `AVG` brand.
    - `avg` → first `AVG` brand at its own price; if none, cheap + next-cheapest alternative.
-6. **Default** → primary brand only.
+6. **TWO PRICES** request (`two_prices`, from `detect_two_prices(top_remarks)`: matches
+   `TWO PRICE` / `TWO-PRICE` / `2 PRICE` etc.) → primary + cheapest alternative.
+7. **Default** → primary brand only.
 
 Tier sets: `GOOD = {GERMANY, UK/GERMANY, BMI GERMANY, BAHCO, PYRAMEX, PRO-VISE, IMA ITALY}`,
 `AVG = {FAPRO, STANLEY, TRAMONTINA, BOSCH, MAKITA, SUMAKE, SUKAKE, IRENO}`.
@@ -234,8 +274,8 @@ Tier sets: `GOOD = {GERMANY, UK/GERMANY, BMI GERMANY, BAHCO, PYRAMEX, PRO-VISE, 
 `SUMAKE/FAPRO`, `FAPRO 1000V`) also resolve to their tier.
 
 `detect_quality` reads the RFQ's "Remarks:" field (kept as the **last** non-empty one, since
-the template has a placeholder first) and/or the item description: `GOOD` → good;
-`AVG`/`AVERAGE`/`FAPRO`/`IRENO` → avg.
+the template has a placeholder first) and/or the item description, using whole-word matching:
+`GOOD` → good; `AVG`/`AVERAGE`/`FAPRO`/`IRENO` → avg.
 
 ### Special flags written into the sheet
 
@@ -250,35 +290,78 @@ Used for lines with no code, or when the code lookup fails. Order of preference:
 
 1. **AUTO DARK** feature (matches the item whose brands carry `AUTO DARK`).
 2. **Priority features** (`NONSPARK`, `STAINLESS`, `100V`) — if the customer wrote one, the
-   candidate must also have it (hard filter).
-3. **Voltage** (`1000V`, `220V`, `110V`, …) — same hard filter.
-4. **Size + word scoring**:
-   - meaningful tokens (words) and size tokens (dimensions) are extracted;
-   - score = shared words + 10 × shared size tokens, but the **size bonus only applies when
-     ≥ 3 words already match** (so a coincidental size can't override the item type);
-   - an item is only a candidate if `words + (1 if size matched else 0) >= 3`.
+   candidate must also have it (hard filter). `_priority_features` reads the compact text;
+   `S.STEEL` / `ST.STEEL` / `S/ STEEL` / `S STEEL` are treated as `STAINLESS`.
+3. **Voltage** (`1000V`, `220V`, `110V`, …) — the candidate's voltage set must intersect
+   the customer's.
+4. **Size + word scoring** (current formula):
+   - word tokens: `_meaningful_tokens(name)` minus tokens containing digit+`MM` and minus
+     bare decimals (`1.2`, `4.0` are sizes, not words);
+   - size tokens: `_size_tokens(name)`;
+   - `overlap` = number of shared word tokens, **plus 1 extra** for each shared token in
+     `HEAVY_TOKENS = {"6013", "7016", "7018"}` (AWS electrode classes count double);
+   - `model_match` = a shared model code (`_model_codes`: 1–4 letters + 2–6 digits, e.g.
+     `BE8040`, `RB26`) → `+100`;
+   - `primary_match` = the customer's largest size (`max(sizes)` by numeric value — e.g. a
+     disc's diameter) is also in the item's sizes → `+20`;
+   - `size_bonus` = `20` if `primary_match` else `0`, plus `10 × size_overlap`;
+   - `score = overlap + size_bonus + model_bonus`
+     (`+2` when an impact-socket pair — customer has both `IMPACT` and `SOCKET` and the item
+     also has both; `+2` when `STRIKING` is shared);
+   - candidate gate: `model_match` **or** (`overlap ≥ 1` and `overlap + size_overlap ≥ 3`).
 5. **Tie-breaks** (among equal top scores):
    - prefer `12-PT` > `6-PT`; `DEEP` only when the customer wrote `DEEP`;
    - then prefer the item whose leading words match the customer's wording.
+   - if still tied → `None` (the line is flagged, never guessed).
 
 Tokenizer normalisations (`_meaningful_tokens` / `_size_tokens`):
 
-- `PHILLIPS` ↔ `PHILLIP` (same word).
-- `NO.2` / `NO 2` → `NO2` (captures the Phillips/size number; `NO1`/`NO2`/`NO3` kept as tokens).
-- sizes: `14MM`, `14 MM`, `14X17MM`, ranges `10-32MM`; `27X24` is normalised to `24X27`.
-- decimal sizes stay one token (`2.0MM`, not `0MM`).
-- `SCREW DRIVER` → `SCREWDRIVER` (the two-word spelling is joined).
+- `PHILLIPS` → `PHILLIP`; `ELECTRODES` → `ELECTRODE`; `DISK` → `DISC`.
+- plural → singular synonyms for common supply items: `GLOVES→GLOVE`, `WELDERS→WELDER`,
+  `CUTTERS→CUTTER`, `SOCKETS→SOCKET`, `WRENCHES→WRENCH`, `HAMMERS→HAMMER`,
+  `SCREWDRIVERS→SCREWDRIVER`, `GRINDERS→GRINDER`, `DRILLS→DRILL`, `FILES→FILE`, `BITS→BIT`,
+  `TAPS→TAP`, `RODS→ROD`, `BLADES→BLADE`, `DISCS→DISC`, `WHEELS→WHEEL`, `CHAINS→CHAIN`,
+  `ROPES→ROPE`, `BELTS→BELT`, `HOSES→HOSE`, `SHEETS→SHEET`, `NUTS→NUT`, `BOLTS→BOLT`,
+  `CLAMPS→CLAMP`, `VALVES→VALVE`, `PUMPS→PUMP`, `SPRINGS→SPRING`, `PLUGS→PLUG`,
+  `LIGHTS→LIGHT`, `FANS→FAN`, `CHARGERS→CHARGER`, `WASHERS→WASHER`, `BRUSHES→BRUSH`,
+  `TORCHES→TORCH`, `SWITCHES→SWITCH`, `HINGES→HINGE`, `GLASSES→GLASS`, `GOGGLES→GOGGLE`,
+  `BATTERIES→BATTERY`, `PULLEYS→PULLEY`, `BODIES→BODY`, `KNIVES→KNIFE`, `SHEARS→SHEAR`,
+  `PLIERS→PLIER` (full list in `SYNONYMS`).
+- `SUS201` / `SUS304` → `STAINLESS`; `S.STEEL` / `ST.STEEL` / `S/ STEEL` / `ST STEEL` → `STAINLESS`.
+- `NO.2` / `NO 2` → `NO2`; `PH2` → `NO2`; `PH2x100` → `NO2 100`.
+- model numbers joined: `BE-8040` → `BE8040`, `RB-26` → `RB26` (letters + 2–6 digits).
+- `AC220V` → `220V`; `E 6013:2.6` → `E6013 2.6MM`; `E6013` → `6013`.
+- decimal comma → dot: `2,6` → `2.6`; a comma before exactly 3 digits is a thousands
+  separator (`1,000V` → `1000V`).
+- `SCREW DRIVER` → `SCREWDRIVER`; `×` / `✕` / `✖` / `⋅` → `X` for dimensions.
+- inch fractions (`3/8`) protected so the slash survives; `X` concatenations split.
 - `GENERIC_WORDS` (see the set in `fill_quote.py`) are ignored: includes `ELECTRIC`,
   `PNEUMATIC`, `HYDRAULIC`, `AUTOMATIC`, `MANUAL`, `POWER`, `INDUSTRIAL`, `DIA`, `HEAD`,
-  `BODY`, `SPLIETHOFF`, `GROUP`, `CATALOG`, `REF`, and common English stopwords.
+  `BODY`, `SPLIETHOFF`, `GROUP`, `CATALOG`, `REF`, `SPECIAL`, `ALUM`, `BRONZE`, and common
+  English stopwords. Quoted brand names, `#model` / `#grit` and `CAP.xxx` are stripped.
 - The text is split at `| IMPA / | SSM / | Ref.` and at the metadata markers
   `Tender Category`, `Vessel Notes`, `Maker :` to drop catalog/metadata noise.
+
+**Size tokens (`_size_tokens`)**:
+
+- `14MM`, `14 MM`, `14X17MM` (ordered minXmax), ranges `10-32MM`.
+- `E 6013:2.6` → `2.6MM`; for `ELECTRODE` text also bare decimals in the industry set
+  `2.0 / 2.5 / 2.6 / 3.2 / 4.0 / 5.0` (e.g. `7016 -3.2` → `3.2MM`).
+- X-joined dimensions without `MM`: `125X6.0X22` → 125 / 6.0 / 22 (after `×` → `X`).
+- dimension labels: `OD=100 XT=2.0 X H=16MM` → `100 X 2.0 X 16MM` (also `ID=`, `DIA=`,
+  `BORE=`, `THICKNESS=`, `THK=`, `TH=`, `T=`, `D=` — only when a digit follows `=`;
+  `XT=` / `XH=` / `X T=` are treated as the separator `X`).
+- bare space-separated dims in a `DISC`/`DISK` description: `150 1.2 22` → 150 / 1.2 / 22.
+- decimal sizes stay one token (`2.0MM`, not `0MM`); `27X24` is normalised to `24X27`.
 
 **Code extraction** (`extract_impa_codes`) finds the item code in a description:
 6-digit numeric IMPA (with optional spaces/dashes), `IMPA…` / `IMPA CODE:…` labels,
 `Part No.:TP02246` part numbers, standalone T part numbers (`TA93278`, `TP02246`, `T02250`,
 `TP022465`), and spaced T part numbers (`TP 02250`) when `jex` appears in the description.
-Codes with a `CO-` prefix (the customer's internal code, e.g. `CO-683813`) are ignored.
+`999999` is skipped (placeholder). A code written with a `CO-` prefix (the customer's
+internal code, e.g. `CO-683813`) is only accepted if that code itself exists in the
+pricelist; otherwise it is recorded in column `L` for reference and the line falls back
+to the description matcher.
 
 ---
 
@@ -298,6 +381,16 @@ behaviour is controlled by `impa_check` in `config.txt`:
 The `basic` mode avoids false positives from notation differences (`12.7MM` vs `1/2"`,
 `SUS201` vs `STAINLESS STEEL`, marketing copy, `1,000V` vs `1000V`, etc.).
 
+**Battery vs mains voltage:** a battery voltage (`12, 18, 20, 21, 24, 36, 40, 48, 56, 60, 80V`
+— e.g. a cordless tool) vs mains voltages (`100, 110, 120, 200, 220, 230, 240, 380, 400,
+415, 440V` — e.g. the charger's input) is not a contradiction. The mismatch is not flagged
+when the customer's voltages are all battery voltages and the item's voltages are all mains
+voltages. Battery↔battery and mains↔mains mismatches are still flagged.
+
+**Voltage-only fallback:** when the only problem is a voltage mismatch (not a zero-overlap
+case), the app calls `match_by_description()` and if it finds a different, real IMPA it uses
+that instead of flagging — the line is added to `auto_matched` for review.
+
 ---
 
 ## 9. Tracking & monthly report
@@ -310,19 +403,23 @@ price, remark. The monthly report (`python tracker.py report`) writes an Excel f
 - first-time items,
 - quantity > 3× the median for the same IMPA.
 
+`tracking.db` is filled by the portal RFQ flow (`main.run()` and `--link`).
+Email-list (table / screenshot) RFQs produce a `-done.xlsx` and a reply but are not
+written to `tracking.db`. The report uses the last 30 days (`period_days=30`).
+
 ---
 
 ## 10. Scheduler
 
 `scheduler.py` loops forever: each cycle it (1) checks the inbox for pricelist / no-offer
-emails and saves their attachments into `pricelist/`, (2) processes email-list (table) RFQs,
-(3) runs `main.run()` (portal RFQs), then sleeps `check_interval_minutes` minutes and
-repeats. It only stops on Ctrl+C (or closing the window). Errors are caught and logged so a
-transient failure doesn't stop the loop.
+emails and saves their attachments into `pricelist/`, (2) processes email-list RFQs
+(HTML/text table or screenshot OCR), (3) runs `main.run()` (portal RFQs), then sleeps
+`check_interval_minutes` minutes and repeats. It only stops on Ctrl+C (or closing the
+window). Errors are caught and logged so a transient failure doesn't stop the loop.
 
-- Pricelist email: `.xlsm` attachment with `qtn` in the filename → saved into
-  `pricelist/` (any existing `qtn` `.xlsm` files are removed first) and the email
-  moved to `Pricelist History`.
+- Pricelist email: `.xlsm` attachment whose filename contains `pricelist_name_pattern`
+  (default `qtn`) → saved into `pricelist/` (other matching `.xlsm` files are removed
+  first) and the email moved to `Pricelist History`.
 - No-offer email: `.xlsx` attachment with `no offer` in the filename → saved as
   `no_offer.xlsx` and the email moved to the same `Pricelist History` folder.
 
@@ -361,19 +458,42 @@ processed check (so it re-runs even if already done).
 - The brand columns use the **shifted** layout (§5) — this has tripped up matching before.
 - `TOWA` " / $" doubling was investigated and intentionally **left as-is** (a change was
   reverted).
+- Description-matcher rules refined in use:
+  - bare decimals (`1.2`, `4.0`) are sizes, not words;
+  - evidence gate: `overlap + size_overlap ≥ 3` with at least 1 shared word (a model
+    match bypasses the gate);
+  - largest-size (diameter) match +20, each shared size +10, model code +100,
+    `6013/7016/7018` double, `IMPACT`+`SOCKET` pair +2, `STRIKING` +2;
+  - an exact tie returns `None` (flagged, never guessed).
+- Text normalisations that fixed real missed matches: `×` → `X`, `OD=/XT=/H=` labels,
+  dimension labels only when a digit follows `=`, electrode bare diameters
+  (`2.0…5.0` after `ELECTRODE`), X-joined dims with no `MM`, bare disc dims
+  (`150 1.2 22`), decimal comma `2,6` → `2.6`, `S.STEEL`/`ST.STEEL`/`S/STEEL` →
+  `STAINLESS`, plural→singular synonyms, `DISK`→`DISC`, `RB-26`→`RB26` (2-digit models).
+- Battery voltage vs mains voltage is not a mismatch (e.g. 20V cordless tool vs 110/220V
+  charger input) — that exception is applied in the IMPA-mismatch check (§8). The
+  description matcher itself still requires the two voltage sets to intersect.
 
 ---
 
 ## 13. Additional notes
 
-- All the business logic lives in `fill_quote.py`; the other files are plumbing.
+- All the quoting logic lives in `fill_quote.py`; the other files are plumbing (plus the OCR
+  handling for screenshot RFQs in `image_rfq.py` / `ocr_image.ps1`).
 - The `-done.xlsx` files are filled by writing columns `I` (List Price), `K` (Remarks), and
   `L` (the parsed/matched IMPA, for reference — the Stk ID column `E` is left untouched).
   The RFQ line layout is: `C`=RFQ line id, `D`=Line number, `E`=Stk ID, `F`=Name,
   `G`=Qty, `H`=UOM, `I`=List Price, `J`=Line Total, `K`=Remarks, `L`=parsed IMPA.
 - Voltages are normalised before matching: `1,000V` → `1000V`, `AC 220V` / `AC220V` → `220V`,
-  and ranges `220/240V` → `{220V, 240V}`. Close voltages are grouped (`200–240V` → `220V`,
-  `100–110V` → `110V`), so a 240V item matches a 220V request.
+  and ranges `220/240V` → `{220V, 240V}` (only mains-style `NNN/NN` ranges with a 3+ digit
+  first number). Close voltages are grouped (`200–240V` → `220V`, `100–110V` → `110V`), so
+  a 240V item matches a 220V request. Only plausible voltages are kept: `≥ 100V` or a
+  known battery voltage (`12, 18, 20, 21, 24, 36, 40, 48, 56, 60, 80V`); alloy ratios like
+  `23/14V` or `18/8V` are therefore not voltages.
+- Email-list RFQs use their own output layout: the customer's table columns plus
+  `Price`, `Description`, `IMPA` (`build_filled_table` / `build_clean_html_table` in
+  `email_rfq.py`). Screenshot RFQs first turn the OCR lines into a minimal 5-column table
+  (`Line No | Stk ID | Name | Qty | UOM`) via `email_rfq.lines_to_html_table()`.
 - There are many `test_*.py` scripts in the development workspace (not included here) that
   encode the expected behavior of the matcher/quote logic — worth re-creating if you change
   `fill_quote.py`.

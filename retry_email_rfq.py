@@ -1,5 +1,7 @@
 """One-off: re-process an email-list RFQ and reply.
 
+Works for both an HTML-table RFQ and a screenshot (OCR) RFQ.
+
 Usage:
   python retry_email_rfq.py <SUBJECT>             -> Reply-All
   python retry_email_rfq.py <SUBJECT> <TO_ADDRESS> -> reply to that address only
@@ -8,13 +10,14 @@ import sys, os, re
 import win32com.client
 import fill_quote
 import email_rfq
+import image_rfq
 import main
 import outlook
 
 
 def find_email(subj):
-    outlook = win32com.client.Dispatch("Outlook.Application")
-    ns = outlook.GetNamespace("MAPI")
+    outlook_app = win32com.client.Dispatch("Outlook.Application")
+    ns = outlook_app.GetNamespace("MAPI")
     inbox = ns.GetDefaultFolder(6)
     for msg in inbox.Items:
         if subj.upper() in (msg.Subject or "").upper():
@@ -23,7 +26,10 @@ def find_email(subj):
 
 
 if __name__ == "__main__":
-    subj = sys.argv[1] if len(sys.argv) > 1 else "TQ26174179"
+    if len(sys.argv) < 2:
+        print("Usage: python retry_email_rfq.py <SUBJECT> [TO_ADDRESS]")
+        raise SystemExit(1)
+    subj = sys.argv[1]
     to = sys.argv[2] if len(sys.argv) > 2 else None
 
     msg = find_email(subj)
@@ -32,14 +38,19 @@ if __name__ == "__main__":
         raise SystemExit(1)
 
     html = msg.HTMLBody or ""
-    # use the production pricelist folder (the workspace config.txt points at Downloads for testing)
-    pl = fill_quote.newest(r"C:\RFQ_App\pricelist\*.xlsm")
+    pl = fill_quote.newest(os.path.join(fill_quote.PRICELIST_DIR, "*.xlsm"))
     ref = main.extract_ref(msg.Subject) or main._safe_filename(main.extract_tq(msg.Subject))
-    out = os.path.join(r"C:\RFQ_App\working", f"{ref}-done.xlsx")
+    out = os.path.join(fill_quote.WORK, f"{ref}-done.xlsx")
 
-    rep = email_rfq.process_email_rfq(html, out, pricelist_path=pl)
+    rep = email_rfq.process_email_rfq(html, out, pricelist_path=pl, text_body=msg.Body or "")
     if not rep:
-        print("no table found in the email")
+        # screenshot RFQ: OCR the image attachments, build a table from the lines
+        lines = image_rfq.lines_from_message(msg)
+        if lines:
+            html = email_rfq.lines_to_html_table(lines)
+            rep = email_rfq.process_email_rfq(html, out, pricelist_path=pl, text_body="")
+    if not rep:
+        print("no table (or OCR lines) found in the email")
         raise SystemExit(1)
 
     summary = main.build_summary(ref, rep)
