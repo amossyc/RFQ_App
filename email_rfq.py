@@ -332,6 +332,20 @@ def build_clean_html_table(lines, filled_values):
     return "".join(out)
 
 
+def lines_to_html_table(lines):
+    """Build a minimal HTML RFQ table from line dicts (used for OCR'd image RFQs).
+    The header labels match parse_email_table()'s field detection."""
+    hdr = ["Line No", "Stk ID", "Name", "Qty", "UOM"]
+    out = ['<table border="1" cellspacing="0" cellpadding="4">']
+    out.append("<tr>" + "".join("<td><b>%s</b></td>" % h for h in hdr) + "</tr>")
+    for ln in lines:
+        cells = [ln.get("line_no") or "", ln.get("stk") or "", ln.get("name") or "",
+                 ln.get("qty") or "", ln.get("uom") or ""]
+        out.append("<tr>" + "".join("<td>%s</td>" % html.escape(str(c)) for c in cells) + "</tr>")
+    out.append("</table>")
+    return "".join(out)
+
+
 def newest_pricelist():
     files = [f for f in glob.glob(os.path.join(config.PRICELIST_DIR, "*.xlsm"))
              if not os.path.basename(f).startswith("~$")]

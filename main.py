@@ -7,6 +7,7 @@ import portal
 import fill_quote
 import tracker
 import email_rfq
+import image_rfq
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 PROCESSED_FILE = os.path.join(APP_DIR, "processed.json")
@@ -24,6 +25,10 @@ def extract_ref(subject):
     m = re.search(r"TQ\d+", subject or "")
     if m:
         return m.group(0)
+    # e.g. "FTQ 26020162 - REQUEST FOR QUOTATION" -> FTQ26020162
+    m = re.search(r"FTQ\s*\d+", subject or "")
+    if m:
+        return m.group(0).replace(" ", "")
     # e.g. "RFQ - 8440-ES265014A" -> "8440-ES265014A"
     m = re.search(r"\d+\s*[-_]\s*[A-Za-z]{1,3}\d+[A-Za-z]?", subject or "")
     if m:
@@ -101,7 +106,8 @@ def build_summary(rfq_ref, rep):
     return "\n".join(lines)
 
 def run_email_rfqs(send_reply=True):
-    """Process 'email-list' RFQs (a table in the email body, no portal link)."""
+    """Process 'email-list' RFQs: a table in the email body, or a screenshot (OCR'd),
+    with no portal link."""
     processed = load_processed()
     prclist = fill_quote.newest(os.path.join(fill_quote.PRICELIST_DIR, "*.xlsm"))
     if not prclist:
@@ -121,6 +127,16 @@ def run_email_rfqs(send_reply=True):
             ref = extract_ref(e["subject"]) or _safe_filename(extract_tq(e["subject"]))
             html = e["msg"].HTMLBody or ""
             out_path = os.path.join(fill_quote.WORK, f"{ref}-done.xlsx")
+            if e.get("kind") == "image":
+                # RFQ list is a screenshot: OCR the image attachment(s) -> table
+                lines = image_rfq.lines_from_message(e["msg"])
+                if not lines:
+                    print("  no OCR lines found in the image attachment(s)")
+                    continue
+                print(f"  OCR: {len(lines)} line(s) from image")
+                for ln in lines:
+                    print("    ", ln["line_no"], ln["stk"] or "-", ln["qty"], ln["uom"], ln["name"][:60])
+                html = email_rfq.lines_to_html_table(lines)
             rep = email_rfq.process_email_rfq(html, out_path, pricelist_path=prclist, text_body=e["msg"].Body or "")
             if not rep:
                 print("  no table lines found")

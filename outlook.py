@@ -232,9 +232,44 @@ def get_rfq_emails(unread_only=False, include_processed=False):
                 pass
     return result
 
+_IMG_W = re.compile(r"<img[^>]*\bwidth\s*=\s*['\"]?(\d+)", re.I)
+
+
+def _has_wide_image(msg, min_width=300):
+    """True when the HTML has an inline picture at least min_width px wide.
+    (RFQ screenshots are wide; a signature logo is ~200px -> excluded.)"""
+    try:
+        for m in _IMG_W.finditer(msg.HTMLBody or ""):
+            if int(m.group(1)) >= min_width:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _has_image_attachments(msg, min_bytes=2000):
+    """True when the message carries a picture attachment (inline screenshots count)."""
+    try:
+        atts = msg.Attachments
+        for i in range(1, atts.Count + 1):
+            att = atts.Item(i)
+            fn = str(getattr(att, "FileName", "") or "").lower()
+            if fn.endswith((".png", ".jpg", ".jpeg", ".bmp", ".gif")):
+                try:
+                    if int(att.Size) >= min_bytes:
+                        return True
+                except Exception:
+                    return True
+    except Exception:
+        pass
+    return False
+
+
 def get_email_table_rfqs():
-    """Inbox emails that carry an RFQ table in the body but no portal entry link,
-    and whose sender address ends with pancoship.com."""
+    """Inbox emails with an RFQ in the body and no portal entry link, from pancoship.com.
+
+    kind='table' -> the RFQ is an HTML/text table in the body.
+    kind='image' -> the RFQ list is a screenshot (inline image); OCR is used later."""
     inbox = get_inbox()
     items = inbox.Items
     try:
@@ -254,12 +289,19 @@ def get_email_table_rfqs():
             link = extract_entry_link(msg.Body) or extract_entry_link(msg.HTMLBody)
             if link:
                 continue
-            if "<table" not in (msg.HTMLBody or "").lower() and not email_rfq.has_text_table(msg.Body or ""):
-                continue
+            has_table = ("<table" in (msg.HTMLBody or "").lower()) or email_rfq.has_text_table(msg.Body or "")
+            kind = "table"
+            if not has_table:
+                subj_up = (msg.Subject or "").upper()
+                looks_rfq = any(k in subj_up for k in ("RFQ", "FTQ", "QUOTATION", "QUOTE"))
+                if not (looks_rfq and _has_image_attachments(msg) and _has_wide_image(msg)):
+                    continue
+                kind = "image"
             result.append({
                 "msg": msg,
                 "subject": msg.Subject,
                 "entry_id": getattr(msg, "EntryID", None),
+                "kind": kind,
             })
         except Exception:
             continue
