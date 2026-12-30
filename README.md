@@ -490,6 +490,7 @@ processed check (so it re-runs even if already done).
   The RFQ line layout is: `C`=RFQ line id, `D`=Line number, `E`=Stk ID, `F`=Name,
   `G`=Qty, `H`=UOM, `I`=List Price, `J`=Line Total, `K`=Remarks, `L`=parsed IMPA.
 - Voltages are normalised before matching: `1,000V` → `1000V`, `AC 220V` / `AC220V` → `220V`,
+  and AC/DC suffix forms `1,000 AC` / `1000VAC` / `1000 V AC` / `24V DC` → `1000V` / `24V`,
   and ranges `220/240V` → `{220V, 240V}` (only mains-style `NNN/NN` ranges with a 3+ digit
   first number). Close voltages are grouped (`200–240V` → `220V`, `100–110V` → `110V`), so
   a 240V item matches a 220V request. Only plausible voltages are kept: `≥ 100V` or a

@@ -440,6 +440,8 @@ def _voltage(text):
     t = re.sub(r"(\d),(\d{1,2})(?![,\d])", r"\1.\2", t)                  # 2,6 -> 2.6
     t = re.sub(r"(\d{3,})\s*/\s*(\d+V)\b", r"\1V \2", t)  # 220/240V -> 220V 240V (mains only)
     t = re.sub(r"\bAC\s*(\d+V)\b", r"\1", t)  # AC220V / AC 220V -> 220V
+    # "1,000 AC" / "1000VAC" / "1000 V AC" / "24V DC" -> "1000V" / "24V"
+    t = re.sub(r"\b(\d[\d.]*)\s*(?:V\s*)?(?:AC|DC)\b", r"\1V", t)
     out = set()
     for v in re.findall(r"\b\d+V\b", t):
         n = int(re.sub(r"\D", "", v))
