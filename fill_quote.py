@@ -203,8 +203,9 @@ def extract_impa_codes(name):
         code = m.group(0).upper()
         if code not in out:
             out.append(code)
-    # T part numbers separated by a space ("TP 02250") — only when "jex" appears in the description
-    if "jex" in name.lower():
+    # T part numbers separated by a space ("TP 02250") — when "jex" appears in the
+    # description, or the text carries an explicit "Ref. No." label (e.g. "Ref. No.- TP 01478")
+    if "jex" in name.lower() or re.search(r"\bref(?:erence)?\.?\s*no\b", name, re.IGNORECASE):
         for m in TSPACED_RE.finditer(name):
             code = re.sub(r"\s+", "", m.group(0)).upper()
             if code not in out:

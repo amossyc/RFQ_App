@@ -361,7 +361,8 @@ Tokenizer normalisations (`_meaningful_tokens` / `_size_tokens`):
 **Code extraction** (`extract_impa_codes`) finds the item code in a description:
 6-digit numeric IMPA (with optional spaces/dashes), `IMPA…` / `IMPA CODE:…` labels,
 `Part No.:TP02246` part numbers, standalone T part numbers (`TA93278`, `TP02246`, `T02250`,
-`TP022465`), and spaced T part numbers (`TP 02250`) when `jex` appears in the description.
+`TP022465`), and spaced T part numbers (`TP 02250`) when `jex` appears in the description
+or the text carries an explicit `Ref. No.` label (e.g. `Ref. No.- TP 01478`).
 `999999` is skipped (placeholder). A code written with a `CO-` prefix (the customer's
 internal code, e.g. `CO-683813`) is only accepted if that code itself exists in the
 pricelist; otherwise it is recorded in column `L` for reference and the line falls back
