@@ -42,8 +42,9 @@ handles those too, via `email_rfq.py`:
    plain-text line list) and whose sender address ends in `pancoship.com`.
 2. `email_rfq.parse_email_table()` reads the table (column order auto-detected from the
    header row; a header-less table is inferred from the data), falls back to
-   `parse_text_lines()` for plain-text lines, then runs the same `fill_quote` logic to quote
-   every line.
+   `parse_text_lines()` for plain-text lines — `line_no  code  name  qty [UOM]` (the trailing
+   UOM is optional; `PCE`/`SET`/`PR` are captured) — then runs the same `fill_quote` logic
+   to quote every line.
 3. The reply (Reply-All) contains a clean 8-column HTML table — `Line No | Stk ID | Name |
    Qty | UOM | Price | Description | IMPA` (the `Description` column carries the quote
    remark) — inline in the body, plus a `-done.xlsx` whose sheet is the customer's table

@@ -134,17 +134,18 @@ def parse_email_table(html_body):
     return lines
 
 
-TEXT_LINE_RE = re.compile(r"^\s*(\d{1,3})\s+(\d{6})\s+(.+?)\s+(\d+(?:\.\d+)?)\s*$")
+TEXT_LINE_RE = re.compile(
+    r"^\s*(\d{1,3})\s+(\d{6})\s+(.+?)\s+(\d+(?:\.\d+)?)(?:\s+([A-Za-z]{1,5}))?\s*$")
 
 
 def parse_text_lines(body):
-    """Parse a plain-text RFQ list (one item per line: line_no + 6-digit code + name + qty)."""
+    """Parse a plain-text RFQ list (one item per line: line_no + 6-digit code + name + qty [UOM])."""
     lines = []
     for raw in (body or "").splitlines():
         m = TEXT_LINE_RE.match(raw.strip())
         if not m:
             continue
-        line_no, stk, name, qty = m.groups()
+        line_no, stk, name, qty, uom = m.groups()
         name = name.strip()
         if not name:
             continue
@@ -154,7 +155,7 @@ def parse_text_lines(body):
             "stk": stk,
             "name": name,
             "qty": qty,
-            "uom": "",
+            "uom": (uom or "").upper(),
         })
     return lines
 
