@@ -407,6 +407,10 @@ def _size_tokens(text):
             out.add(f"{min(float(a), float(b))}X{max(float(a), float(b))}MM")
         else:
             out.add(f"{float(body):g}MM")
+    # lengths in metres: "15M" / "15MTR" -> "15MTR" (tape, ladder, chain, hose, ...)
+    # guarded: not part of a model code (letter/# before) and unit must end the token
+    for m in re.findall(r"(?<![\w#])(\d+(?:\.\d+)?)\s*(?:MTR|METER|METRE|MT|M)(?=[\s,;/).]|$)", t):
+        out.add(f"{float(m):g}MTR")
     return out
 
 PRIORITY_FEATURES = ("NONSPARK", "STAINLESS", "100V")

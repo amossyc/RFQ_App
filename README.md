@@ -353,6 +353,9 @@ Tokenizer normalisations (`_meaningful_tokens` / `_size_tokens`):
   `BORE=`, `THICKNESS=`, `THK=`, `TH=`, `T=`, `D=` — only when a digit follows `=`;
   `XT=` / `XH=` / `X T=` are treated as the separator `X`).
 - bare space-separated dims in a `DISC`/`DISK` description: `150 1.2 22` → 150 / 1.2 / 22.
+- metre lengths: `15M`, `15MTR`, `15 MTR` → `15MTR` (tape measures, ladders, chains, hoses…).
+  Guarded so model codes are not caught: the number must not follow a letter/`#`
+  (e.g. `#6M-6-7`, `#C1550M` are ignored) and the unit must end the token.
 - decimal sizes stay one token (`2.0MM`, not `0MM`); `27X24` is normalised to `24X27`.
 
 **Code extraction** (`extract_impa_codes`) finds the item code in a description:
