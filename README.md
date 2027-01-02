@@ -297,7 +297,11 @@ Used for lines with no code, or when the code lookup fails. Order of preference:
    `S.STEEL` / `ST.STEEL` / `S/ STEEL` / `S STEEL` are treated as `STAINLESS`.
 3. **Voltage** (`1000V`, `220V`, `110V`, …) — the candidate's voltage set must intersect
    the customer's.
-4. **Size + word scoring** (current formula):
+4. **Category guard (hard-coded):** if the customer's word tokens include `ROPE`, the candidate
+   description must also mention `ROPE`. A rope request therefore never matches a wrench,
+   wheel/cut-off disc or any other non-rope item; wire-rope cutters (`CUTTER WIRE ROPE …`)
+   still match.
+5. **Size + word scoring** (current formula):
    - word tokens: `_meaningful_tokens(name)` minus tokens containing digit+`MM` and minus
      bare decimals (`1.2`, `4.0` are sizes, not words);
    - size tokens: `_size_tokens(name)`;
@@ -312,7 +316,7 @@ Used for lines with no code, or when the code lookup fails. Order of preference:
      (`+2` when an impact-socket pair — customer has both `IMPACT` and `SOCKET` and the item
      also has both; `+2` when `STRIKING` is shared);
    - candidate gate: `model_match` **or** (`overlap ≥ 1` and `overlap + size_overlap ≥ 3`).
-5. **Tie-breaks** (among equal top scores):
+6. **Tie-breaks** (among equal top scores):
    - prefer `12-PT` > `6-PT`; `DEEP` only when the customer wrote `DEEP`;
    - then prefer the item whose leading words match the customer's wording.
    - if still tied → `None` (the line is flagged, never guessed).

@@ -525,6 +525,9 @@ def match_by_description(name, data):
         if volts and not (volts & _voltage(desc)):
             continue  # customer specified a voltage; item must match it
         dtokens = set(_meaningful_tokens(desc))
+        # hard-coded category rule: a ROPE request only matches items that mention ROPE
+        if "ROPE" in tokens and "ROPE" not in dtokens:
+            continue
         shared = tokens & dtokens
         # distinct shared keywords; electrode class codes (6013/7016/7018) count double
         overlap = len(shared) + sum(1 for t in shared if t in HEAVY_TOKENS)
