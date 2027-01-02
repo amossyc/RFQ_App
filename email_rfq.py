@@ -137,24 +137,40 @@ def parse_email_table(html_body):
 TEXT_LINE_RE = re.compile(
     r"^\s*(\d{1,3})\s+(\d{6})\s+(.+?)\s+(\d+(?:\.\d+)?)(?:\s+([A-Za-z]{1,5}))?\s*$")
 
+# Numbered list format: "1) Brush Wire Wheel … – IMPA No 510786 – 10 pcs"
+# (the "– IMPA No CODE – qty UOM" tail is optional)
+NUM_TEXT_RE = re.compile(
+    r"^\s*(\d{1,3})\s*[.)]\s*(.+?)"
+    r"(?:\s*[-\u2013\u2014]\s*IMPA\s*No\.?\s*(\d{5,7})\s*(?:[-\u2013\u2014]\s*)?\s*"
+    r"(\d+(?:\.\d+)?)(?:\s*([A-Za-z]{1,5}))?)?\s*$",
+    re.IGNORECASE)
+
 
 def parse_text_lines(body):
-    """Parse a plain-text RFQ list (one item per line: line_no + 6-digit code + name + qty [UOM])."""
+    """Parse a plain-text RFQ list. Two formats:
+      1) line_no  code  name  qty [UOM]
+      2) line_no) name – IMPA No CODE – qty UOM      (tail optional)
+    """
     lines = []
     for raw in (body or "").splitlines():
-        m = TEXT_LINE_RE.match(raw.strip())
-        if not m:
-            continue
-        line_no, stk, name, qty, uom = m.groups()
-        name = name.strip()
+        s = raw.strip()
+        m = TEXT_LINE_RE.match(s)
+        if m:
+            line_no, stk, name, qty, uom = m.groups()
+        else:
+            m = NUM_TEXT_RE.match(s)
+            if not m:
+                continue
+            line_no, name, stk, qty, uom = m.groups()
+        name = (name or "").strip()
         if not name:
             continue
         lines.append({
             "line_no": line_no,
             "line_type": "",
-            "stk": stk,
+            "stk": stk or "",
             "name": name,
-            "qty": qty,
+            "qty": qty or "",
             "uom": (uom or "").upper(),
         })
     return lines
